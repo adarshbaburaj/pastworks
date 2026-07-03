@@ -1,0 +1,23 @@
+[project]
+name = "prior-art-mcp"
+version = "0.1.0"
+description = "MCP server that searches open source for existing projects before your AI agent builds them from scratch — saving tokens, time, and money."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Adarsh Baburaj" }]
+keywords = ["mcp", "ai-agents", "github-search", "token-saving", "claude"]
+dependencies = ["mcp>=1.0.0", "httpx>=0.27"]
+
+[project.scripts]
+prior-art-mcp = "prior_art.server:main"
+
+[project.urls]
+Repository = "https://github.com/adarshbaburaj/prior-art"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prior_art"]
