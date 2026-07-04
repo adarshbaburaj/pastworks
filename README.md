@@ -30,6 +30,7 @@ Results are ranked by a **fit score** — stars, recency, archived status, and l
 | `search_prior_art(query, language?, min_stars?, max_results?, preferred_license?)` | Search GitHub for repos matching what the user wants to build, ranked by fit score |
 | `search_prior_art_batch(queries, ...)` | Same, but for several alternate phrasings at once (e.g. "kanban board" / "task board") — merged and deduped in one round-trip |
 | `get_readme(repo, max_chars?, extract_dependencies?)` | Fetch a candidate's README, plus a best-effort list of infra/framework dependencies it mentions (redis, postgres, django, ...) |
+| `generate_credit(repo, project_name?, reason?)` | Draft a thank-you comment and a README attribution snippet for a repo you reused/forked. **Never posts anything itself** — only drafts text; you (or your agent, with your confirmation) post it |
 
 ## CLI
 
@@ -38,6 +39,7 @@ The same search core ships as a standalone CLI, independent of MCP — used by t
 ```bash
 pastworks search kanban board react --language typescript --license permissive
 pastworks batch "kanban board" "task board" "project board" --json
+pastworks credit rcdexta/react-trello --project-name "MyBoardApp" --reason "the drag-and-drop column layout"
 pastworks readme rcdexta/react-trello
 ```
 
@@ -83,6 +85,16 @@ Unauthenticated GitHub search is limited to 10 requests/min. Set `GITHUB_TOKEN` 
   "env": { "GITHUB_TOKEN": "ghp_..." }
 }
 ```
+
+This token is per-user, not shared. Setting your own token only raises *your* rate limit on *your* machine — it's read from your local environment, never bundled into the published package, so someone else running pastworks needs to set their own token to get the same boost.
+
+## Give credit when you reuse something
+
+If you end up reusing, forking, or drawing direct inspiration from a repo pastworks surfaced, use `generate_credit` (MCP tool) or `pastworks credit <owner/repo>` (CLI) to draft:
+- a **README attribution snippet** you can paste into your own project's Credits section, and
+- a short **thank-you comment** you can post yourself on the original repo's Discussions/Issues.
+
+Nothing is posted automatically — it only drafts the text. Open source runs on this kind of courtesy; a two-line thank-you costs you nothing and means something to whoever built the thing you didn't have to.
 
 ## Make it automatic
 

@@ -237,3 +237,63 @@ def extract_dependencies(readme_text: str) -> list[str]:
     lower = readme_text.lower()
     found = {lib for lib in _DEP_HINT_LIBS if re.search(rf"\b{re.escape(lib)}\b", lower)}
     return sorted(found)
+
+
+async def generate_credit(
+    repo: str,
+    project_name: str | None = None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """Draft a thank-you / attribution for a repo you reused, forked, or took
+    inspiration from. Does NOT post anything anywhere — GitHub comments,
+    issues, and stars are visible to other people, so posting them always
+    needs the human's explicit go-ahead. This just prepares the message and
+    tells you where it could go.
+
+    Args:
+        repo: The repo you're crediting, "owner/name" form.
+        project_name: Name of the new project that reused/was inspired by it.
+            Defaults to a generic "my project" phrasing if omitted.
+        reason: Optional short note on what specifically was reused/inspired
+            (e.g. "your rate-limiting algorithm", "the overall project
+            structure"). Defaults to a generic thank-you if omitted.
+    """
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.get(f"{GITHUB_API}/repos/{repo}", headers=_headers())
+        resp.raise_for_status()
+        data = resp.json()
+
+    owner = data["owner"]["login"]
+    repo_name = data["name"]
+    repo_url = data["html_url"]
+    what = project_name or "a new project"
+    why = f" for {reason}" if reason else ""
+
+    thank_you_comment = (
+        f"Hey @{owner} — I used {repo_name}{why} as a reference while "
+        f"building {what}. Thanks for open-sourcing your work, it saved me "
+        f"a lot of time. 🙏"
+    )
+    attribution_snippet = (
+        f"## Credits\n\n"
+        f"- [{repo}]({repo_url}) — {reason or 'reference/inspiration for this project'}"
+    )
+
+    return {
+        "repo_url": repo_url,
+        "star_url": f"{repo_url}",
+        "discussions_url": f"{repo_url}/discussions",
+        "issues_url": f"{repo_url}/issues",
+        "thank_you_comment": thank_you_comment,
+        "attribution_snippet": attribution_snippet,
+        "how_to_use": (
+            "1) Paste attribution_snippet into your new project's README under "
+            "a Credits/Acknowledgements section. "
+            "2) If you'd like to publicly thank the author, star_url is a "
+            "one-click, low-effort way. "
+            "3) thank_you_comment is a draft for a GitHub Discussion or Issue "
+            "comment on their repo — post it yourself (or ask your agent to, "
+            "with your explicit confirmation each time) since posting is "
+            "visible to the author and other visitors."
+        ),
+    }

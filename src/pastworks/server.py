@@ -85,6 +85,30 @@ async def get_readme(repo: str, max_chars: int = 6000, extract_dependencies: boo
     return result
 
 
+@mcp.tool()
+async def generate_credit(
+    repo: str,
+    project_name: str | None = None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """Draft a thank-you / attribution for a repo the user decided to reuse,
+    fork, or take inspiration from. Call this after the user commits to using
+    a candidate from search_prior_art.
+
+    This tool only DRAFTS text — it never posts anything to GitHub. Posting a
+    comment, opening an issue, or starring a repo is visible to the author and
+    other people, so always show the draft to the user and get their explicit
+    confirmation before posting or starring anything on their behalf.
+
+    Args:
+        repo: The repo being credited, "owner/name" form.
+        project_name: Name of the user's new project, if known.
+        reason: What specifically was reused or drew inspiration (e.g.
+            "your rate-limiting algorithm", "the overall architecture").
+    """
+    return await core.generate_credit(repo, project_name, reason)
+
+
 def main() -> None:
     mcp.run()
 

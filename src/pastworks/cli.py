@@ -61,6 +61,11 @@ def main(argv: list[str] | None = None) -> None:
     readme_p.add_argument("repo", help='"owner/name"')
     readme_p.add_argument("--max-chars", type=int, default=6000)
 
+    credit_p = sub.add_parser("credit", help="Draft a thank-you/attribution for a repo you reused")
+    credit_p.add_argument("repo", help='"owner/name"')
+    credit_p.add_argument("--project-name", default=None, help="Name of your new project")
+    credit_p.add_argument("--reason", default=None, help="What specifically you reused/were inspired by")
+
     args = parser.parse_args(argv)
 
     if args.command == "search":
@@ -82,6 +87,16 @@ def main(argv: list[str] | None = None) -> None:
         deps = core.extract_dependencies(text)
         if deps:
             print(f"\n[likely dependencies: {', '.join(deps)}]", file=sys.stderr)
+    elif args.command == "credit":
+        result = asyncio.run(core.generate_credit(args.repo, args.project_name, args.reason))
+        print("Attribution snippet (paste into your README):\n")
+        print(result["attribution_snippet"])
+        print("\nDraft thank-you comment (post it yourself, e.g. in a Discussion):\n")
+        print(result["thank_you_comment"])
+        print(f"\nRepo: {result['repo_url']}")
+        print(f"Discussions: {result['discussions_url']}")
+        print("\nNote: this only drafts text. Nothing is posted automatically —")
+        print("review it and post/star it yourself if you'd like to.")
 
 
 if __name__ == "__main__":
