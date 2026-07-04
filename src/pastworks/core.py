@@ -1,0 +1,239 @@
+"""Core search logic for pastworks, shared by the MCP server and the CLI."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+GITHUB_API = "https://api.github.com"
+
+# SPDX id -> compatibility bucket, used by the preferred_license filter/rerank.
+PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unlicense", "CC0-1.0"}
+COMMERCIAL_FRIENDLY = PERMISSIVE | {"MPL-2.0", "LGPL-2.1", "LGPL-3.0"}
+COPYLEFT = {"GPL-2.0", "GPL-3.0", "AGPL-3.0", "LGPL-2.1", "LGPL-3.0", "MPL-2.0"}
+
+_DEP_HINT_LIBS = [
+    "redis", "postgres", "postgresql", "mysql", "mongodb", "sqlite", "kafka",
+    "rabbitmq", "elasticsearch", "docker", "kubernetes", "graphql", "grpc",
+    "websocket", "firebase", "supabase", "prisma", "sequelize", "sqlalchemy",
+    "django", "flask", "fastapi", "express", "next.js", "nextjs", "react",
+    "vue", "svelte", "tailwind", "webpack", "vite",
+]
+
+
+def _headers() -> dict[str, str]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "pastworks-mcp",
+    }
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _license_factor(spdx: str | None, preferred_license: str | None) -> float:
+    if not spdx:
+        return 0.7
+    if preferred_license == "permissive":
+        return 1.0 if spdx in PERMISSIVE else 0.4
+    if preferred_license == "copyleft":
+        return 1.0 if spdx in COPYLEFT else 0.4
+    if preferred_license == "commercial-friendly":
+        return 1.0 if spdx in COMMERCIAL_FRIENDLY else 0.4
+    return 1.0
+
+
+def _recency_factor(pushed_at: str | None) -> float:
+    if not pushed_at:
+        return 0.5
+    try:
+        pushed = datetime.fromisoformat(pushed_at.replace("Z", "+00:00"))
+    except ValueError:
+        return 0.5
+    days = (datetime.now(timezone.utc) - pushed).days
+    if days <= 30:
+        return 1.0
+    if days <= 180:
+        return 0.9
+    if days <= 365:
+        return 0.75
+    if days <= 730:
+        return 0.55
+    return 0.35
+
+
+def _score(item: dict[str, Any], preferred_license: str | None) -> float:
+    stars = item.get("stargazers_count", 0)
+    archived_factor = 0.15 if item.get("archived") else 1.0
+    license_info = item.get("license") or {}
+    spdx = license_info.get("spdx_id")
+    return (
+        (stars ** 0.5)
+        * archived_factor
+        * _recency_factor(item.get("pushed_at"))
+        * _license_factor(spdx, preferred_license)
+    )
+
+
+def _format_repo(item: dict[str, Any], preferred_license: str | None) -> dict[str, Any]:
+    license_info = item.get("license") or {}
+    return {
+        "full_name": item["full_name"],
+        "url": item["html_url"],
+        "description": item.get("description"),
+        "stars": item.get("stargazers_count", 0),
+        "language": item.get("language"),
+        "license": license_info.get("spdx_id"),
+        "topics": item.get("topics", []),
+        "last_pushed": item.get("pushed_at"),
+        "archived": item.get("archived", False),
+        "open_issues": item.get("open_issues_count", 0),
+        "fit_score": round(_score(item, preferred_license), 2),
+    }
+
+
+def _build_query(query: str, language: str | None, min_stars: int) -> str:
+    q = f"{query} stars:>={min_stars} archived:false"
+    if language:
+        q += f" language:{language}"
+    return q
+
+
+def _relax(query: str) -> list[str]:
+    """Generate broader fallback queries when the exact phrase is too narrow."""
+    words = query.split()
+    variants = []
+    if len(words) > 2:
+        variants.append(" ".join(words[:-1]))  # drop last (often most specific) word
+    if len(words) > 2:
+        variants.append(" ".join(words[1:]))  # drop first word
+    return variants
+
+
+async def _raw_search(
+    client: httpx.AsyncClient, query: str, language: str | None, min_stars: int, per_page: int
+) -> dict[str, Any]:
+    resp = await client.get(
+        f"{GITHUB_API}/search/repositories",
+        params={
+            "q": _build_query(query, language, min_stars),
+            "sort": "stars",
+            "order": "desc",
+            "per_page": per_page,
+        },
+        headers=_headers(),
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+async def search(
+    query: str,
+    language: str | None = None,
+    min_stars: int = 20,
+    max_results: int = 8,
+    preferred_license: str | None = None,
+) -> dict[str, Any]:
+    per_page = min(max_results, 20)
+    used_fallback = None
+    async with httpx.AsyncClient(timeout=15) as client:
+        data = await _raw_search(client, query, language, min_stars, per_page)
+        candidates = data.get("items", [])
+        total = data.get("total_count", 0)
+
+        if len(candidates) < 3:
+            for variant in _relax(query):
+                fallback_data = await _raw_search(client, variant, language, min_stars, per_page)
+                fallback_items = fallback_data.get("items", [])
+                if len(fallback_items) > len(candidates):
+                    candidates = fallback_items
+                    total = fallback_data.get("total_count", 0)
+                    used_fallback = variant
+                if len(candidates) >= 3:
+                    break
+
+    formatted = [_format_repo(item, preferred_license) for item in candidates]
+    formatted.sort(key=lambda r: r["fit_score"], reverse=True)
+    formatted = formatted[:max_results]
+
+    result: dict[str, Any] = {
+        "total_matches": total,
+        "candidates": formatted,
+        "hint": (
+            "Candidates are pre-sorted by fit_score (stars, recency, license fit) — "
+            "trust that ordering over raw star count. Check license compatibility "
+            "against the user's project. Use get_readme on the top 1-3 before "
+            "recommending reuse, fork, or build-from-scratch."
+        ),
+    }
+    if used_fallback:
+        result["note"] = (
+            f"Original query returned too few results; broadened to '{used_fallback}'."
+        )
+    return result
+
+
+async def search_batch(
+    queries: list[str],
+    language: str | None = None,
+    min_stars: int = 20,
+    max_results: int = 8,
+    preferred_license: str | None = None,
+) -> dict[str, Any]:
+    """Run several query phrasings concurrently and merge deduped results.
+
+    Useful when a concept has multiple common names (e.g. "kanban board",
+    "task board", "project board") — avoids the agent needing separate
+    round-trips per phrasing.
+    """
+    results = await asyncio.gather(
+        *[search(q, language, min_stars, max_results, preferred_license) for q in queries]
+    )
+    seen: dict[str, dict[str, Any]] = {}
+    for r in results:
+        for c in r["candidates"]:
+            existing = seen.get(c["full_name"])
+            if existing is None or c["fit_score"] > existing["fit_score"]:
+                seen[c["full_name"]] = c
+    merged = sorted(seen.values(), key=lambda r: r["fit_score"], reverse=True)[:max_results]
+    return {
+        "queries_used": queries,
+        "total_unique_candidates": len(seen),
+        "candidates": merged,
+        "hint": (
+            "Merged and deduped across all query phrasings, sorted by fit_score. "
+            "Use get_readme on the top 1-3 before recommending."
+        ),
+    }
+
+
+async def get_readme(repo: str, max_chars: int = 6000) -> str:
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.get(
+            f"{GITHUB_API}/repos/{repo}/readme",
+            headers={**_headers(), "Accept": "application/vnd.github.raw+json"},
+        )
+        if resp.status_code == 404:
+            return f"No README found for {repo}."
+        resp.raise_for_status()
+    text = resp.text
+    if len(text) > max_chars:
+        text = text[:max_chars] + f"\n\n[... truncated at {max_chars} chars]"
+    return text
+
+
+def extract_dependencies(readme_text: str) -> list[str]:
+    """Heuristic scan of a README for notable infra/framework dependencies,
+    so the agent can check whether the user's stack already includes them.
+    Not exhaustive — a best-effort signal, not a parsed manifest.
+    """
+    lower = readme_text.lower()
+    found = {lib for lib in _DEP_HINT_LIBS if re.search(rf"\b{re.escape(lib)}\b", lower)}
+    return sorted(found)

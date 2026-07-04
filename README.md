@@ -21,14 +21,25 @@ Agent: "express-rate-limit does exactly this — install it instead of
         writing ~400 lines from scratch? Saves ~15k tokens."
 ```
 
-The server deliberately does **no ranking magic of its own**. It returns rich candidate metadata (stars, license, recency, topics) and lets the calling LLM — which understands the user's actual intent — judge fit. Zero infrastructure, zero index to maintain.
+Results are ranked by a **fit score** — stars, recency, archived status, and license fit combined — not raw star count, so a maintained 3k-star repo can outrank a dead 10k-star one. If a query is too narrow, the search automatically broadens and tells you it did. The calling LLM still makes the final call: it understands the user's actual intent in a way a scoring formula can't. Zero infrastructure, zero index to maintain.
 
-## Tools
+## Tools (MCP)
 
 | Tool | What it does |
 |---|---|
-| `search_prior_art(query, language?, min_stars?, max_results?)` | Search GitHub for repos matching what the user wants to build |
-| `get_readme(repo, max_chars?)` | Fetch a candidate's README so the agent can judge real fit |
+| `search_prior_art(query, language?, min_stars?, max_results?, preferred_license?)` | Search GitHub for repos matching what the user wants to build, ranked by fit score |
+| `search_prior_art_batch(queries, ...)` | Same, but for several alternate phrasings at once (e.g. "kanban board" / "task board") — merged and deduped in one round-trip |
+| `get_readme(repo, max_chars?, extract_dependencies?)` | Fetch a candidate's README, plus a best-effort list of infra/framework dependencies it mentions (redis, postgres, django, ...) |
+
+## CLI
+
+The same search core ships as a standalone CLI, independent of MCP — used by the `/pastworks` Claude Code skill, or directly:
+
+```bash
+pastworks search kanban board react --language typescript --license permissive
+pastworks batch "kanban board" "task board" "project board" --json
+pastworks readme rcdexta/react-trello
+```
 
 ## Install
 
@@ -75,12 +86,29 @@ Unauthenticated GitHub search is limited to 10 requests/min. Set `GITHUB_TOKEN` 
 
 ## Make it automatic
 
-MCP tools are only called when the agent decides to. To make checking prior art a hard habit in Claude Code, add a line to your `CLAUDE.md`:
+**Option A — MCP tools:** MCP tools are only called when the agent decides to. To make checking prior art a hard habit in Claude Code, add a line to your `CLAUDE.md`:
 
 ```markdown
 Before building any non-trivial project or utility from scratch,
 call the pastworks `search_prior_art` tool and offer reuse options.
 ```
+
+**Option B — `/pastworks` skill (recommended for Claude Code):** drop the CLI on your PATH (`pip install -e .` from source, or once published, `pip install pastworks-mcp`) and install the skill at `~/.claude/skills/pastworks/SKILL.md`. Then:
+
+```
+/pastworks kanban board react
+/pastworks rate limiter | throttle middleware | request limiter --language python
+/pastworks readme klaudiosinani/taskbook
+```
+
+The skill shells out to the CLI, judges the ranked candidates, and gives a direct reuse/fork/build-fresh recommendation rather than dumping raw search results.
+
+## Ranking details
+
+Each candidate gets a `fit_score = sqrt(stars) × recency_factor × archived_factor × license_factor`:
+- **recency_factor**: 1.0 if pushed in the last 30 days, decaying to 0.35 for anything untouched 2+ years
+- **archived_factor**: 0.15 if the repo is archived (heavily penalized, never fully excluded — an archived repo can still be worth forking)
+- **license_factor**: 1.0 by default; if `preferred_license` is set, repos outside that bucket (permissive / copyleft / commercial-friendly) are downweighted to 0.4 rather than hard-filtered, so a great off-license match still surfaces with a visible penalty
 
 ## Roadmap
 
@@ -88,6 +116,7 @@ call the pastworks `search_prior_art` tool and offer reuse options.
 - [ ] Search awesome-lists and starter-template collections
 - [ ] Token-savings estimate in results
 - [ ] Optional embeddings index of the ~10k most-reused repos for semantic matching
+- [ ] Publish to PyPI so `uvx pastworks-mcp` and `pip install pastworks-mcp` work out of the box
 
 ## License
 
