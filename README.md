@@ -1,8 +1,8 @@
-# prior-art
+# pastworks
 
 **Stop letting your AI agent rebuild what open source already built.**
 
-`prior-art` is an MCP server that gives AI coding agents (Claude Code, Cursor, and anything else that speaks [MCP](https://modelcontextprotocol.io)) a reflex: before generating a project from scratch, search GitHub for an existing open-source project that already does it — then reuse, fork, or extend it instead.
+`pastworks` is an MCP server that gives AI coding agents (Claude Code, Cursor, and anything else that speaks [MCP](https://modelcontextprotocol.io)) a reflex: before generating a project from scratch, search GitHub for an existing open-source project that already does it — then reuse, fork, or extend it instead.
 
 Generating a rate limiter, a kanban board, or an auth flow from zero can burn tens of thousands of tokens producing a worse version of something with 10k stars and years of bug fixes. This server makes "check first" a one-tool-call habit.
 
@@ -37,7 +37,7 @@ Requires Python 3.10+.
 **Claude Code:**
 
 ```bash
-claude mcp add prior-art -- uvx prior-art-mcp
+claude mcp add pastworks -- uvx pastworks-mcp
 ```
 
 **Any MCP client (`mcp.json` / `claude_desktop_config.json`):**
@@ -45,9 +45,9 @@ claude mcp add prior-art -- uvx prior-art-mcp
 ```json
 {
   "mcpServers": {
-    "prior-art": {
+    "pastworks": {
       "command": "uvx",
-      "args": ["prior-art-mcp"]
+      "args": ["pastworks-mcp"]
     }
   }
 }
@@ -56,9 +56,9 @@ claude mcp add prior-art -- uvx prior-art-mcp
 **From source:**
 
 ```bash
-git clone https://github.com/adarshbaburaj/prior-art
-cd prior-art && pip install -e .
-prior-art-mcp
+git clone https://github.com/adarshbaburaj/pastworks
+cd pastworks && pip install -e .
+pastworks-mcp
 ```
 
 ### GitHub token (optional but recommended)
@@ -66,9 +66,9 @@ prior-art-mcp
 Unauthenticated GitHub search is limited to 10 requests/min. Set `GITHUB_TOKEN` (a plain personal access token, no scopes needed) in the server's environment to raise it to 30/min:
 
 ```json
-"prior-art": {
+"pastworks": {
   "command": "uvx",
-  "args": ["prior-art-mcp"],
+  "args": ["pastworks-mcp"],
   "env": { "GITHUB_TOKEN": "ghp_..." }
 }
 ```
@@ -79,7 +79,7 @@ MCP tools are only called when the agent decides to. To make checking prior art 
 
 ```markdown
 Before building any non-trivial project or utility from scratch,
-call the prior-art `search_prior_art` tool and offer reuse options.
+call the pastworks `search_prior_art` tool and offer reuse options.
 ```
 
 ## Roadmap

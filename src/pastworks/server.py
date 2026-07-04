@@ -1,4 +1,4 @@
-"""prior-art MCP server: search open source before building from scratch."""
+"""pastworks MCP server: search open source before building from scratch."""
 
 import os
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("prior-art")
+mcp = FastMCP("pastworks")
 
 GITHUB_API = "https://api.github.com"
 
@@ -15,7 +15,7 @@ def _headers() -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "prior-art-mcp",
+        "User-Agent": "pastworks-mcp",
     }
     token = os.environ.get("GITHUB_TOKEN")
     if token:
