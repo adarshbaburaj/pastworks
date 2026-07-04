@@ -1,6 +1,6 @@
 [project]
 name = "pastworks-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server that searches open source for existing projects before your AI agent builds them from scratch — saving tokens, time, and money."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -8,6 +8,9 @@ license = { text = "MIT" }
 authors = [{ name = "Adarsh Baburaj" }]
 keywords = ["mcp", "ai-agents", "github-search", "token-saving", "claude"]
 dependencies = ["mcp>=1.0.0", "httpx>=0.27"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "respx>=0.21"]
 
 [project.scripts]
 pastworks-mcp = "pastworks.server:main"
@@ -22,3 +25,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pastworks"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+markers = ["live: hits the real GitHub API, skipped by default"]
+addopts = "-m 'not live'"

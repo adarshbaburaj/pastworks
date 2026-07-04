@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: pastworks-mcp
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    startCommand: pastworks-mcp --http
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: GITHUB_TOKEN
+        sync: false  # set this in the Render dashboard after deploy, not committed to the repo

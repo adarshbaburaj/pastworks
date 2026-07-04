@@ -8,6 +8,8 @@ import asyncio
 import json
 import sys
 
+import httpx
+
 from pastworks import core
 
 
@@ -68,35 +70,47 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
 
-    if args.command == "search":
-        query = " ".join(args.query)
-        result = asyncio.run(core.search(
-            query, args.language, args.min_stars, args.max_results, args.preferred_license
-        ))
-        if result.get("note"):
-            print(f"Note: {result['note']}", file=sys.stderr)
-        _print_candidates(result["candidates"], args.json)
-    elif args.command == "batch":
-        result = asyncio.run(core.search_batch(
-            args.queries, args.language, args.min_stars, args.max_results, args.preferred_license
-        ))
-        _print_candidates(result["candidates"], args.json)
-    elif args.command == "readme":
-        text = asyncio.run(core.get_readme(args.repo, args.max_chars))
-        print(text)
-        deps = core.extract_dependencies(text)
-        if deps:
-            print(f"\n[likely dependencies: {', '.join(deps)}]", file=sys.stderr)
-    elif args.command == "credit":
-        result = asyncio.run(core.generate_credit(args.repo, args.project_name, args.reason))
-        print("Attribution snippet (paste into your README):\n")
-        print(result["attribution_snippet"])
-        print("\nDraft thank-you comment (post it yourself, e.g. in a Discussion):\n")
-        print(result["thank_you_comment"])
-        print(f"\nRepo: {result['repo_url']}")
-        print(f"Discussions: {result['discussions_url']}")
-        print("\nNote: this only drafts text. Nothing is posted automatically —")
-        print("review it and post/star it yourself if you'd like to.")
+    try:
+        if args.command == "search":
+            query = " ".join(args.query)
+            result = asyncio.run(core.search(
+                query, args.language, args.min_stars, args.max_results, args.preferred_license
+            ))
+            if result.get("note"):
+                print(f"Note: {result['note']}", file=sys.stderr)
+            if result.get("suggested_alternate_queries"):
+                print(f"No matches. Try: {', '.join(result['suggested_alternate_queries'])}", file=sys.stderr)
+            _print_candidates(result["candidates"], args.json)
+        elif args.command == "batch":
+            result = asyncio.run(core.search_batch(
+                args.queries, args.language, args.min_stars, args.max_results, args.preferred_license
+            ))
+            _print_candidates(result["candidates"], args.json)
+        elif args.command == "readme":
+            text = asyncio.run(core.get_readme(args.repo, args.max_chars))
+            print(text)
+            deps = core.extract_dependencies(text)
+            if deps:
+                print(f"\n[likely dependencies: {', '.join(deps)}]", file=sys.stderr)
+        elif args.command == "credit":
+            result = asyncio.run(core.generate_credit(args.repo, args.project_name, args.reason))
+            print("Attribution snippet (paste into your README):\n")
+            print(result["attribution_snippet"])
+            print("\nDraft thank-you comment (post it yourself, e.g. in a Discussion):\n")
+            print(result["thank_you_comment"])
+            print(f"\nRepo: {result['repo_url']}")
+            print(f"Discussions: {result['discussions_url']}")
+            print("\nNote: this only drafts text. Nothing is posted automatically —")
+            print("review it and post/star it yourself if you'd like to.")
+    except core.PastworksError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    except httpx.HTTPStatusError as e:
+        print(f"Error: GitHub API error ({e.response.status_code}): {e.response.text[:200]}", file=sys.stderr)
+        sys.exit(1)
+    except httpx.RequestError as e:
+        print(f"Error: network error reaching GitHub: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

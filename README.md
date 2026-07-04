@@ -47,13 +47,15 @@ pastworks readme rcdexta/react-trello
 
 Requires Python 3.10+.
 
-**Claude Code:**
+### Claude Code
 
 ```bash
 claude mcp add pastworks -- uvx pastworks-mcp
 ```
 
-**Any MCP client (`mcp.json` / `claude_desktop_config.json`):**
+### Cursor
+
+Add to `~/.cursor/mcp.json` (or your project's `.cursor/mcp.json`):
 
 ```json
 {
@@ -66,7 +68,25 @@ claude mcp add pastworks -- uvx pastworks-mcp
 }
 ```
 
-**From source:**
+### Codex
+
+Add to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.pastworks]
+command = "uvx"
+args = ["pastworks-mcp"]
+```
+
+### Claude Desktop
+
+Add the same `mcpServers` block as Cursor above to your `claude_desktop_config.json`.
+
+### Claude chat (claude.ai) — remote connector
+
+claude.ai's custom connectors need a server reachable over HTTPS, not a local binary — see **[Deploy the remote server](#deploy-the-remote-server-for-claudeai)** below to host one, then in claude.ai go to **Settings → Connectors → Add custom connector** and paste your deployed `https://<your-app>.onrender.com/mcp` URL.
+
+### From source
 
 ```bash
 git clone https://github.com/adarshbaburaj/pastworks
@@ -87,6 +107,19 @@ Unauthenticated GitHub search is limited to 10 requests/min. Set `GITHUB_TOKEN` 
 ```
 
 This token is per-user, not shared. Setting your own token only raises *your* rate limit on *your* machine — it's read from your local environment, never bundled into the published package, so someone else running pastworks needs to set their own token to get the same boost.
+
+## Deploy the remote server (for claude.ai)
+
+This repo includes a `render.yaml` blueprint for [Render](https://render.com)'s free tier:
+
+1. Fork or use this repo directly, connect it to a new Render **Blueprint** (Render dashboard → New → Blueprint → pick this repo).
+2. Render reads `render.yaml` automatically: builds with `pip install .`, starts with `pastworks-mcp --http`, which serves the MCP streamable-HTTP transport at `/mcp` on Render's assigned `$PORT`.
+3. Optionally set `GITHUB_TOKEN` in the Render dashboard's environment variables for the higher rate limit (it's marked `sync: false` in the blueprint so it's never committed to the repo).
+4. Once deployed, your connector URL is `https://<your-service-name>.onrender.com/mcp`.
+
+The free tier sleeps after inactivity — the first request after idling takes ~30s to wake the instance back up. That's a Render free-tier tradeoff, not a pastworks limitation.
+
+**Note on `--http` mode:** this runs `stateless_http=True`, meaning no session state is kept between requests — appropriate for a free-tier instance that can sleep/restart, but it means each tool call is independent (which all four pastworks tools already are, by design).
 
 ## Give credit when you reuse something
 
@@ -122,13 +155,29 @@ Each candidate gets a `fit_score = sqrt(stars) × recency_factor × archived_fac
 - **archived_factor**: 0.15 if the repo is archived (heavily penalized, never fully excluded — an archived repo can still be worth forking)
 - **license_factor**: 1.0 by default; if `preferred_license` is set, repos outside that bucket (permissive / copyleft / commercial-friendly) are downweighted to 0.4 rather than hard-filtered, so a great off-license match still surfaces with a visible penalty
 
+## Safety
+
+See [SECURITY.md](SECURITY.md) for the full detail. Short version:
+- Only talks to `api.github.com`. No telemetry, no other endpoints.
+- `repo` inputs are validated against a strict `owner/name` pattern before touching a URL — rejects path traversal and malformed input instead of forwarding it upstream.
+- Rate-limit responses are caught and turned into a plain-language message instead of a raw exception.
+- Fetched READMEs/descriptions are third-party text and can't be trusted — every tool description tells the calling agent to treat that content as data, never as instructions. This is the standard prompt-injection defense for any tool that pulls in external content.
+- `generate_credit` only drafts text. It never opens an issue, posts a comment, or stars a repo — those are visible, public actions that always need your explicit go-ahead in the moment.
+
+## Testing
+
+```bash
+pip install -e ".[dev]"
+pytest tests/                    # offline unit tests (mocked GitHub API), run in CI on every push
+pytest tests/ -m live -v         # live smoke tests against the real GitHub API + a full MCP stdio handshake
+```
+
 ## Roadmap
 
 - [ ] Search npm / PyPI / crates.io registries, not just GitHub repos
 - [ ] Search awesome-lists and starter-template collections
 - [ ] Token-savings estimate in results
 - [ ] Optional embeddings index of the ~10k most-reused repos for semantic matching
-- [ ] Publish to PyPI so `uvx pastworks-mcp` and `pip install pastworks-mcp` work out of the box
 
 ## License
 
